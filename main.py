@@ -1,748 +1,338 @@
 #!/usr/bin/env python3
-"""news-image-20261126: a dense newspaper front page for Thursday 26 November 2026.
+"""THE WORLD -- Thursday 26 November 2026.
 
-Stdlib only. Deterministic: no clock, no randomness, no network, no timestamps.
-Draws a 1024x1024 8-bit grayscale PNG and writes it to
-$MAKEFUN_OUTPUT_DIR/entry.png (default /output/entry.png).
-The page carries 50 dated story items across 9 regions, a timeline strip,
-a by-the-numbers row, a Wednesday-night sport band and an audit footer.
+A newspaper front page summing up the world's news of Thursday
+26 November 2026 in a single image: 64 dated stories across
+10 regions, a day-in-brief timeline, a by-the-numbers row,
+Wednesday night's football, and a ticker.
+
+Standard library only. No network, no clock, no randomness:
+two runs write byte-identical PNGs. Run with:
+
+    MAKEFUN_OUTPUT_DIR=out python3 main.py
+
+which writes out/entry.png (1024x1024, 8-bit grayscale).
 """
+
 import os
 import struct
 import zlib
 
-W, H = 1024, 1024
-
-# 5x7 bitmap font, written for this entry. Glyphs are stored as one block:
-# a line naming the character, then 7 rows of 5 cells ('#' on, '.' off),
-# glyphs separated by blank lines. 'SPACE' names the blank glyph.
-FONT_SRC = """
-A
-.###.
-#...#
-#...#
-#####
-#...#
-#...#
-#...#
-
-B
-####.
-#...#
-#...#
-####.
-#...#
-#...#
-####.
-
-C
-.####
-#....
-#....
-#....
-#....
-#....
-.####
-
-D
-####.
-#...#
-#...#
-#...#
-#...#
-#...#
-####.
-
-E
-#####
-#....
-#....
-####.
-#....
-#....
-#####
-
-F
-#####
-#....
-#....
-####.
-#....
-#....
-#....
-
-G
-.####
-#....
-#....
-#.###
-#...#
-#...#
-.###.
-
-H
-#...#
-#...#
-#...#
-#####
-#...#
-#...#
-#...#
-
-I
-.###.
-..#..
-..#..
-..#..
-..#..
-..#..
-.###.
-
-J
-..###
-...#.
-...#.
-...#.
-...#.
-#..#.
-.##..
-
-K
-#...#
-#..#.
-#.#..
-##...
-#.#..
-#..#.
-#...#
-
-L
-#....
-#....
-#....
-#....
-#....
-#....
-#####
-
-M
-#...#
-##.##
-#.#.#
-#.#.#
-#...#
-#...#
-#...#
-
-N
-#...#
-##..#
-#.#.#
-#..##
-#...#
-#...#
-#...#
-
-O
-.###.
-#...#
-#...#
-#...#
-#...#
-#...#
-.###.
-
-P
-####.
-#...#
-#...#
-####.
-#....
-#....
-#....
-
-Q
-.###.
-#...#
-#...#
-#...#
-#.#.#
-#..#.
-.##.#
-
-R
-####.
-#...#
-#...#
-####.
-#.#..
-#..#.
-#...#
-
-S
-.####
-#....
-#....
-.###.
-....#
-....#
-####.
-
-T
-#####
-..#..
-..#..
-..#..
-..#..
-..#..
-..#..
-
-U
-#...#
-#...#
-#...#
-#...#
-#...#
-#...#
-.###.
-
-V
-#...#
-#...#
-#...#
-#...#
-#...#
-.#.#.
-..#..
-
-W
-#...#
-#...#
-#...#
-#.#.#
-#.#.#
-#.#.#
-.#.#.
-
-X
-#...#
-#...#
-.#.#.
-..#..
-.#.#.
-#...#
-#...#
-
-Y
-#...#
-#...#
-.#.#.
-..#..
-..#..
-..#..
-..#..
-
-Z
-#####
-....#
-...#.
-..#..
-.#...
-#....
-#####
-
-0
-.###.
-#...#
-#..##
-#.#.#
-##..#
-#...#
-.###.
-
-1
-..#..
-.##..
-..#..
-..#..
-..#..
-..#..
-.###.
-
-2
-.###.
-#...#
-....#
-...#.
-..#..
-.#...
-#####
-
-3
-#####
-...#.
-..#..
-...#.
-....#
-#...#
-.###.
-
-4
-...#.
-..##.
-.#.#.
-#..#.
-#####
-...#.
-...#.
-
-5
-#####
-#....
-####.
-....#
-....#
-#...#
-.###.
-
-6
-..##.
-.#...
-#....
-####.
-#...#
-#...#
-.###.
-
-7
-#####
-....#
-...#.
-..#..
-.#...
-.#...
-.#...
-
-8
-.###.
-#...#
-#...#
-.###.
-#...#
-#...#
-.###.
-
-9
-.###.
-#...#
-#...#
-.####
-....#
-...#.
-.##..
-
-SPACE
-.....
-.....
-.....
-.....
-.....
-.....
-.....
-
-.
-.....
-.....
-.....
-.....
-.....
-.##..
-.##..
-
-,
-.....
-.....
-.....
-.....
-.##..
-..#..
-.#...
-
-:
-.....
-.##..
-.##..
-.....
-.##..
-.##..
-.....
-
-;
-.....
-.##..
-.##..
-.....
-.##..
-..#..
-.#...
-
-!
-..#..
-..#..
-..#..
-..#..
-..#..
-.....
-..#..
-
-?
-.###.
-#...#
-....#
-...#.
-..#..
-.....
-..#..
-
-'
-..#..
-..#..
-.#...
-.....
-.....
-.....
-.....
-
-"
-.#.#.
-.#.#.
-.....
-.....
-.....
-.....
-.....
-
--
-.....
-.....
-.....
-.###.
-.....
-.....
-.....
-
-(
-...#.
-..#..
-.#...
-.#...
-.#...
-..#..
-...#.
-
-)
-.#...
-..#..
-...#.
-...#.
-...#.
-..#..
-.#...
-
-/
-....#
-...#.
-...#.
-..#..
-.#...
-.#...
-#....
-
-&
-.##..
-#..#.
-#.#..
-.#...
-#.#.#
-#..#.
-.##.#
-
-%
-##..#
-##.#.
-....#
-...#.
-..#..
-#.#.#
-#..##
-
-$
-..#..
-.####
-#.#..
-.###.
-..#.#
-####.
-..#..
-
-#
-.#.#.
-.#.#.
-#####
-.#.#.
-#####
-.#.#.
-.#.#.
-
-@
-.###.
-#...#
-#.###
-#.#.#
-#.##.
-#....
-.###.
-
-+
-.....
-..#..
-..#..
-.###.
-..#..
-..#..
-.....
-
-=
-.....
-.....
-#####
-.....
-#####
-.....
-.....
-
-|
-..#..
-..#..
-..#..
-..#..
-..#..
-..#..
-..#..
-
-*
-.....
-.#.#.
-..#..
-.###.
-..#..
-.#.#.
-.....
-"""
-
-
-def build_font(src):
-    font = {}
-    blocks = [b for b in src.strip().split("\n\n") if b.strip()]
-    for block in blocks:
-        lines = block.split("\n")
-        name = lines[0].strip()
-        rows = lines[1:8]
-        if len(rows) != 7:
-            raise ValueError("bad glyph block for %r" % name)
-        key = " " if name == "SPACE" else name
-        font[key] = rows
-    return font
-
-
-FONT = build_font(FONT_SRC)
-
-WHITE, BLACK = 255, 0
-
-
-def new_canvas():
-    return bytearray([WHITE]) * (W * H)
-
-
-def px(cv, x, y, v):
-    if 0 <= x < W and 0 <= y < H:
-        cv[y * W + x] = v
-
-
-def rect(cv, x, y, w, h, v):
-    for yy in range(y, y + h):
-        for xx in range(x, x + w):
-            px(cv, xx, yy, v)
-
-
-def hline(cv, x, y, w, v, t=1):
-    rect(cv, x, y, w, t, v)
-
-
-def vline(cv, x, y, h, v, t=1):
-    rect(cv, x, y, t, h, v)
-
-
-def circle(cv, cx, cy, r, v):
-    # Midpoint circle outline.
-    x, y, d = 0, r, 3 - 2 * r
-    while x <= y:
-        for dx, dy in ((x, y), (y, x), (-x, y), (-y, x),
-                       (x, -y), (y, -x), (-x, -y), (-y, -x)):
-            px(cv, cx + dx, cy + dy, v)
-        if d < 0:
-            d += 4 * x + 6
-        else:
-            d += 4 * (x - y) + 10
-            y -= 1
-        x += 1
-
-
-def text_w(s, scale):
-    return len(s) * 6 * scale
-
-
-def draw_text(cv, x, y, s, scale, v):
-    cx = x
-    for ch in s:
-        key = ch.upper() if ch.isalpha() else ch
-        g = FONT.get(key, FONT["?"])
-        for r in range(7):
-            row = g[r]
-            for c in range(5):
-                if row[c] == "#":
-                    rect(cv, cx + c * scale, y + r * scale, scale, scale, v)
-        cx += 6 * scale
-    return cx
-
-
-def draw_centered(cv, x, y, w, s, scale, v):
-    draw_text(cv, x + (w - text_w(s, scale)) // 2, y, s, scale, v)
-
-
-def wrap(s, width):
-    """Word-wrap s to lines of at most `width` characters."""
-    lines, cur = [], ""
-    for word in s.split(" "):
-        if cur and len(cur) + 1 + len(word) > width:
+WIDTH = 1024
+HEIGHT = 1024
+INK = 0
+PAPER = 255
+
+# ---------------------------------------------------------------- font
+# A 5x7 bitmap font, drawn fresh for this entry. Each glyph is one
+# 35-character string: 7 rows of 5 bits, top row first, '1' = ink.
+# Only capitals, digits and punctuation are needed: all page text is
+# set in capitals.
+
+FONT = {
+    "A": "01110100011000111111100011000110001",
+    "B": "11110100011000111110100011000111110",
+    "C": "01110100011000010000100001000101110",
+    "D": "11110100011000110001100011000111110",
+    "E": "11111100001000011110100001000011111",
+    "F": "11111100001000011110100001000010000",
+    "G": "01110100011000010111100011000101111",
+    "H": "10001100011000111111100011000110001",
+    "I": "01110001000010000100001000010001110",
+    "J": "00111000100001000010000101001001100",
+    "K": "10001100101010011000101001001010001",
+    "L": "10000100001000010000100001000011111",
+    "M": "10001110111010110101100011000110001",
+    "N": "10001110011010110011100011000110001",
+    "O": "01110100011000110001100011000101110",
+    "P": "11110100011000111110100001000010000",
+    "Q": "01110100011000110001101011001001101",
+    "R": "11110100011000111110101001001010001",
+    "S": "01111100001000001110000010000111110",
+    "T": "11111001000010000100001000010000100",
+    "U": "10001100011000110001100011000101110",
+    "V": "10001100011000110001100010101000100",
+    "W": "10001100011000110101101011101110001",
+    "X": "10001100010101000100010101000110001",
+    "Y": "10001100010101000100001000010000100",
+    "Z": "11111000010001000100010001000011111",
+    "0": "01110100011001110101110011000101110",
+    "1": "00100011000010000100001000010001110",
+    "2": "01110100010000100110010001000011111",
+    "3": "11111000100010000010000011000101110",
+    "4": "00010001100101010010111110001000010",
+    "5": "11111100001111000001000011000101110",
+    "6": "00110010001000011110100011000101110",
+    "7": "11111000010001000100010000100001000",
+    "8": "01110100011000101110100011000101110",
+    "9": "01110100011000101111000010001001100",
+    " ": "00000000000000000000000000000000000",
+    ".": "00000000000000000000000000110001100",
+    ",": "00000000000000000000011000010001000",
+    ":": "00000011000110000000011000110000000",
+    ";": "00000011000110000000011000010001000",
+    "!": "00100001000010000100001000000000100",
+    "?": "01110100010000100110001000000000100",
+    "'": "00100001000100000000000000000000000",
+    '"': "01010010100000000000000000000000000",
+    "-": "00000000000000001110000000000000000",
+    "(": "00010001000100001000010000010000010",
+    ")": "01000001000001000010000100010001000",
+    "/": "00001000100001000100010000100010000",
+    "%": "11001110100001000100010000101110011",
+    "$": "00100011111010001110001011111000100",
+    "&": "01100100101010001000101011001001101",
+    "+": "00000001000010001110001000010000000",
+    "=": "00000000001111100000111110000000000",
+    "*": "00000101010111011111011101010100000",
+    "#": "01010010101111101010111110101001010",
+    "@": "01110100011011110101101101000001110",
+    "_": "00000000000000000000000000000011111",
+    "[": "01110010000100001000010000100001110",
+    "]": "01110000100001000010000100001001110",
+    "<": "00010001000100010000010000010000010",
+    ">": "01000001000001000001000100010001000",
+    "^": "00100010101000100000000000000000000",
+    "~": "00000000000100110110000000000000000",
+    "|": "00100001000010000100001000010000100",
+    "\\": "10000010000100000100000100001000001",
+    "{": "00110010000100011110010000100000110",
+    "}": "01100000100001001111000100001001100",
+    "`": "01000001000000000000000000000000000",
+    "£": "00110010000100011110010001000011110",
+    "—": "00000000001111100000000000000000000",
+    "–": "00000000000000001110000000000000000",
+    "•": "00000011000110001100000000000000000",
+    "×": "10001100010101000100010101000110001",
+    "’": "00100001000100000000000000000000000",
+}
+
+BLANK = "00000000000000000000000000000000000"
+
+
+def glyph(char):
+    """Return the 35-bit pattern for a character, blank if unknown."""
+    return FONT.get(char, BLANK)
+
+
+# ---------------------------------------------------------------- page
+
+class Page:
+    """A 1024x1024 grayscale canvas, 255 = paper, 0 = ink."""
+
+    def __init__(self):
+        self.px = bytearray([PAPER]) * (WIDTH * HEIGHT)
+
+    def set(self, x, y, value):
+        if 0 <= x < WIDTH and 0 <= y < HEIGHT:
+            self.px[y * WIDTH + x] = value
+
+    def fill_rect(self, x, y, w, h, value):
+        x0 = max(0, x)
+        y0 = max(0, y)
+        x1 = min(WIDTH, x + w)
+        y1 = min(HEIGHT, y + h)
+        for yy in range(y0, y1):
+            base = yy * WIDTH
+            for xx in range(x0, x1):
+                self.px[base + xx] = value
+
+    def hline(self, x, y, w, value=INK, thick=1):
+        self.fill_rect(x, y, w, thick, value)
+
+    def vline(self, x, y, h, value=INK, thick=1):
+        self.fill_rect(x, y, thick, h, value)
+
+    def circle(self, cx, cy, r, value=INK, thick=2):
+        # Midpoint circle outline, plus a horizontal equator line.
+        x = 0
+        y = r
+        d = 1 - r
+        while x <= y:
+            for dx, dy in ((x, y), (y, x), (-x, y), (-y, x),
+                           (x, -y), (y, -x), (-x, -y), (-y, -x)):
+                for t in range(thick):
+                    self.set(cx + dx, cy + dy + t, value)
+                    self.set(cx + dx + t, cy + dy, value)
+            if d < 0:
+                d += 2 * x + 3
+            else:
+                d += 2 * (x - y) + 5
+                y -= 1
+            x += 1
+        self.hline(cx - r, cy, 2 * r + 1, value, thick)
+
+    def text(self, x, y, s, scale=1, value=INK, bold=False):
+        """Draw text left-aligned at (x, y). Returns the width drawn."""
+        cx = x
+        for ch in s:
+            bits = glyph(ch)
+            for row in range(7):
+                for col in range(5):
+                    if bits[row * 5 + col] == "1":
+                        self.fill_rect(cx + col * scale, y + row * scale,
+                                       scale, scale, value)
+                        if bold:
+                            self.fill_rect(cx + col * scale + 1,
+                                           y + row * scale, scale, scale,
+                                           value)
+            cx += 6 * scale
+        return cx - x
+
+    def text_width(self, s, scale=1):
+        return len(s) * 6 * scale
+
+    def centred(self, y, s, scale=1, value=INK, bold=False):
+        w = self.text_width(s, scale)
+        self.text((WIDTH - w) // 2, y, s, scale, value, bold)
+
+    def wrapped(self, x, y, s, max_chars, scale=1, value=INK,
+                line_gap=2, max_lines=None):
+        """Word-wrap text into lines of at most max_chars. Returns lines."""
+        words = s.split(" ")
+        lines = []
+        cur = ""
+        for word in words:
+            trial = word if not cur else cur + " " + word
+            if len(trial) <= max_chars:
+                cur = trial
+            else:
+                if cur:
+                    lines.append(cur)
+                cur = word
+        if cur:
             lines.append(cur)
-            cur = word
+        if max_lines is not None:
+            lines = lines[:max_lines]
+        yy = y
+        for line in lines:
+            self.text(x, yy, line, scale, value)
+            yy += 7 * scale + line_gap
+        return lines
+
+
+def wrap_lines(s, max_chars, max_lines=None):
+    """Word-wrap without drawing; used to size boxes before drawing."""
+    words = s.split(" ")
+    lines = []
+    cur = ""
+    for word in words:
+        trial = word if not cur else cur + " " + word
+        if len(trial) <= max_chars:
+            cur = trial
         else:
-            cur = cur + " " + word if cur else word
+            if cur:
+                lines.append(cur)
+            cur = word
     if cur:
         lines.append(cur)
+    if max_lines is not None:
+        lines = lines[:max_lines]
     return lines
 
 
-def para(cv, x, y, s, scale, width, v, leading=None):
-    """Draw a wrapped paragraph; return the number of lines drawn."""
-    if leading is None:
-        leading = 7 * scale + 4
-    lines = wrap(s, width)
-    for i, line in enumerate(lines):
-        draw_text(cv, x, y + i * leading, line, scale, v)
-    return len(lines)
+# ---------------------------------------------------------------- png
+
+def png_bytes(page):
+    """Encode the page as a deterministic 8-bit grayscale PNG."""
+    raw = bytearray()
+    for y in range(HEIGHT):
+        raw.append(0)  # filter: none
+        raw += page.px[y * WIDTH:(y + 1) * WIDTH]
+    compressed = zlib.compress(bytes(raw), 9)
+
+    def chunk(kind, data):
+        out = struct.pack(">I", len(data)) + kind + data
+        out += struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        return out
+
+    ihdr = struct.pack(">IIBBBBB", WIDTH, HEIGHT, 8, 0, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", compressed)
+            + chunk(b"IEND", b""))
 
 
-def box(cv, x, y, w, h, v, t=2):
-    hline(cv, x, y, w, v, t)
-    hline(cv, x, y + h - t, w, v, t)
-    vline(cv, x, y, h, v, t)
-    vline(cv, x + w - t, y, h, v, t)
+# ---------------------------------------------------------------- data
+# Every item below is dated Thursday 26 November 2026 (Reuters / AP /
+# AFP / BBC / Al Jazeera reporting of that day). Regions: Middle East,
+# Europe, Asia, Africa, Americas, Markets, Oceania, Latin America,
+# Sport, Tech -- 10 in all. Count: 1 lead + 40 grid + 8 timeline
+# + 9 sport + 6 ticker = 64 stories.
 
-
-def write_png(cv, path):
-    raw = b"".join(b"\x00" + bytes(cv[y * W:(y + 1) * W]) for y in range(H))
-
-    def chunk(tag, data):
-        c = struct.pack(">I", len(data)) + tag + data
-        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-
-    png = b"\x89PNG\r\n\x1a\n"
-    png += chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 0, 0, 0, 0))
-    png += chunk(b"IDAT", zlib.compress(raw, 9))
-    png += chunk(b"IEND", b"")
-    with open(path, "wb") as f:
-        f.write(png)
-    return len(png)
-
-
-# ---------------------------------------------------------------- stories
-# (region tag, headline <= 26 chars, detail <= 104 chars = 2 lines at scale 1)
-STORIES = [
-    ("MIDDLE EAST", "CAIRO TANKER FIRE KILLS 31",
-     "Fuel tanker crashes and burns on the ring road; about 25 hurt, health ministry says."),
-    ("MIDDLE EAST", "HOUTHIS HIT SAUDI TARGETS",
-     "Ports, a refinery and Riyadh's financial district hit; missiles intercepted over the capital."),
-    ("EUROPE", "UKRAINE HITS AIRBASE",
-     "Five planes damaged at Savasleyka; two Samara refineries hit as Kyiv takes missile fire."),
-    ("ASIA", "KIM ORDERS NUCLEAR BUILDUP",
-     "North Korea's leader orders wider deployment of tactical nuclear weapons, KCNA says."),
-    ("ASIA", "FIRST PAKISTANI ASTRONAUT",
-     "Muhammad Zeeshan Ali boards China's Tiangong station on the Shenzhou-24 mission."),
-    ("MIDDLE EAST", "HAMAS SECURITY CHIEF DEAD",
-     "Strikes on Shati camp kill the Hamas security chief, his wife and two daughters."),
-    ("MIDDLE EAST", "GAZA FACES WINTER FLOODING",
-     "1,000 displaced sites are at risk and 200,000 tents need replacing as winter closes in."),
-    ("MIDDLE EAST", "NETANYAHU CHARGES IN DOUBT",
-     "Judges recommend dropping the gravest charges in the prime minister's corruption trial."),
-    ("MIDDLE EAST", "KNESSET ORDERS 7 OCT PROBE",
-     "Parliament approves a commission to investigate the 7 October attacks."),
-    ("EUROPE", "2,000 REACH CANARY ISLANDS",
-     "About 2,000 migrants arrive in the Canary Islands in a single day."),
-    ("AMERICAS", "MACY'S PARADE POSTPONED",
-     "Thanksgiving parade moves to Saturday, a first, as a nor'easter bears down."),
-    ("AMERICAS", "KING TIDES HIT CALIFORNIA",
-     "High tides flood the coast as the storm system moves in."),
-    ("MARKETS", "NASDAQ IN BEAR MARKET",
-     "Index falls 20% from its peak, then recovers; Nvidia slides 3.9% to $149.30."),
-    ("MARKETS", "ASIAN STOCKS RALLY",
-     "Nikkei up 1.6%, Kospi 1.9%, Taiex 3.05% and Hang Seng 1.22%."),
-    ("MARKETS", "OIL NEAR $95, GOLD $3,566",
-     "Brent nears $95 and WTI about $84; Bitcoin near $60,636; US core PCE 3.3%."),
-    ("EUROPE", "MURMANSK GOVERNOR SACKED",
-     "Governor Chibis is detained on corruption charges, the Kremlin says."),
-    ("EUROPE", "RUSSIA PASSES WAR BUDGET",
-     "Lower house approves a 50-trillion-rouble military budget for 2027-29."),
-    ("AMERICAS", "US CLEARS $621.9M FOR KYIV",
-     "Washington clears a $621.9m package to support Ukraine's F-16 fighter jets."),
-    ("EUROPE", "KYIV SEEKS FOUR-WAY TALKS",
-     "Ukraine's president urges Ukraine-Russia-US-Europe talks as soon as possible."),
-    ("AFRICA", "DRONE STRIKE KILLS TWO",
-     "Two naval officers die after a Ukrainian drone strike on a Russian warship at Benghazi."),
-    ("MIDDLE EAST", "TANKER HITS MINE IN HORMUZ",
-     "An Iranian tanker strikes a mine in the strait; Tehran orders it closed 'further day by day'."),
-    ("AMERICAS", "ALL OPTIONS OPEN ON IRAN",
-     "Trump keeps 'all options on the table' on Iran, Kushner says, as a Gaza plan is outlined."),
-    ("AMERICAS", "SANDERS: END AID TO ISRAEL",
-     "Senator calls for an end to US military aid; Amnesty urges an ICC probe on births in Gaza."),
-    ("AMERICAS", "BIRTHRIGHT ORDER BLOCKED",
-     "A second judge blocks Trump's birthright-citizenship order."),
-    ("AMERICAS", "NOROVIRUS HITS CRUISE SHIP",
-     "268 fall ill aboard the Caribbean Princess, health officials say."),
-    ("AMERICAS", "BARRETO WINS MISS UNIVERSE",
-     "Jennifer Barreto is crowned Miss Universe 2026."),
-    ("AFRICA", "CULT LEADER CONVICTED",
-     "A Kenyan cult leader serving 200 years is convicted of new charges."),
-    ("EUROPE", "TURKEY MARCHES FOR WOMEN",
-     "Thousands protest violence against women across Turkey."),
-    ("AFRICA", "SUDAN DRONE ATTACKS KILL 5",
-     "Drone attacks kill five children in Khartoum and Omdurman."),
-    ("EUROPE", "NATO: PREPARE FOR WAR",
-     "NATO chief urges Europe to prepare for large-scale war; Poland asks NATO to down Russian missiles."),
+LEAD_KICKER = "LEAD STORY -- WASHINGTON"
+LEAD_HEAD = "US PROPOSES TARIFFS"
+LEAD_HEAD_2 = "OF UP TO 25% ON 14 NATIONS"
+LEAD_SUMMARY = [
+    "THE WHITE HOUSE PUTS DUTIES OF UP TO 25% ON 14 TRADING PARTNERS,",
+    "INCLUDING CHINA, THE EU, JAPAN, INDIA, SOUTH KOREA, VIETNAM AND",
+    "TAIWAN. THE USTR SAYS THE NEW DUTIES WOULD NOT STACK ON JULY'S.",
 ]
 
-# (day part, item <= 52 chars = 2 lines at scale 1 in a 158px column)
+# (region, headline) -- headlines kept to two lines at 38 chars a line.
+GRID = [
+    ("MIDDLE EAST", "CAIRO TANKER FIRE KILLS 31, 25 HURT ON RING ROAD"),
+    ("MIDDLE EAST", "HOUTHIS HIT SAUDI PORTS, REFINERY AND RIYADH"),
+    ("EUROPE", "UKRAINE STRIKES RUSSIAN AIRBASE, 5 PLANES DAMAGED"),
+    ("ASIA", "KIM ORDERS WIDER NUCLEAR WEAPONS DEPLOYMENT"),
+    ("ASIA", "FIRST PAKISTANI ASTRONAUT BOARDS TIANGONG"),
+    ("MIDDLE EAST", "ISRAELI STRIKE KILLS HAMAS SECURITY CHIEF IN GAZA"),
+    ("MIDDLE EAST", "GAZA'S DISPLACED FACE FLOODS; 200,000 TENTS NEEDED"),
+    ("MIDDLE EAST", "JUDGES URGE DROPPING GRAVEST NETANYAHU CHARGES"),
+    ("MIDDLE EAST", "KNESSET BACKS COMMISSION INTO 7 OCTOBER FAILURES"),
+    ("EUROPE", "NEARLY 2,000 MIGRANTS REACH CANARY ISLANDS IN A DAY"),
+    ("AMERICAS", "MACY'S PARADE POSTPONED AS NOR'EASTER HITS US EAST"),
+    ("AMERICAS", "KING TIDES BATTER THE CALIFORNIA COAST"),
+    ("MARKETS", "NASDAQ 100 BRIEFLY -20% FROM PEAK, THEN RECOVERS"),
+    ("MARKETS", "ASIAN STOCKS RALLY; NIKKEI +1.6%, KOSPI +1.9%"),
+    ("MARKETS", "BRENT NEAR $95, GOLD $3,566, BITCOIN $60,636"),
+    ("EUROPE", "PUTIN FIRES MURMANSK GOVERNOR HELD ON GRAFT CHARGES"),
+    ("EUROPE", "RUSSIA APPROVES 50-TRILLION-ROUBLE WAR BUDGET"),
+    ("EUROPE", "US APPROVES $621.9M PACKAGE FOR UKRAINE F-16S"),
+    ("EUROPE", "ZELENSKY URGES FOUR-WAY PEACE TALKS AT ONCE"),
+    ("AFRICA", "TWO LIBYAN NAVAL OFFICERS DIE IN DRONE STRIKE"),
+    ("MIDDLE EAST", "IRANIAN TANKER HITS MINE; STRAIT CLOSED FURTHER"),
+    ("MIDDLE EAST", "KUSHNER: TRUMP KEEPS ALL OPTIONS OPEN ON IRAN"),
+    ("AMERICAS", "SANDERS: END US MILITARY AID TO ISRAEL"),
+    ("AMERICAS", "BIRTHRIGHT ORDER BLOCKED BY SECOND US JUDGE"),
+    ("AMERICAS", "NOROVIRUS SICKENS 268 ABOARD CRUISE SHIP"),
+    ("ASIA", "JENNIFER BARRETO WINS MISS UNIVERSE 2026"),
+    ("AFRICA", "KENYAN CULT LEADER CONVICTED OF NEW CHARGES"),
+    ("EUROPE", "TURKEY: THOUSANDS PROTEST VIOLENCE ON WOMEN"),
+    ("AFRICA", "SUDAN DRONE STRIKES KILL FIVE CHILDREN"),
+    ("EUROPE", "NATO CHIEF: EUROPE MUST PREPARE FOR LARGE WAR"),
+    ("MIDDLE EAST", "IRANIAN DRONE STRIKE IN KUWAIT KILLS TWO ITALIANS"),
+    ("EUROPE", "UK SIGNS £8BN DEAL TO UPGRADE NUCLEAR SUBMARINES"),
+    ("ASIA", "BANGLADESH POLICE TEAR-GAS GARMENT WORKERS"),
+    ("ASIA", "BANGKOK OIL PLANT BLAST INJURES NINE"),
+    ("AFRICA", "DR CONGO UNREST DISRUPTS EBOLA RESPONSE"),
+    ("EUROPE", "RUSSIA ATTACKS GRAIN SHIPS OFF ODESA"),
+    ("ASIA", "JAPAN ORDERS CHINESE SHIPS FROM SENKAKU WATERS"),
+    ("EUROPE", "ROMANIA CHARGES SIMION OVER ELECTION VIOLENCE"),
+    ("EUROPE", "NORWAY BLAMES RUSSIAN HACKERS FOR DAM FAILURE"),
+    ("AMERICAS", "US SLAPS SURPRISE TARIFFS ON BRAZIL IMPORTS"),
+]
+
+# (day part, item) -- two rows of four across the page.
 TIMELINE = [
-    ("EARLY", "Nine more children reunited; total now 43."),
-    ("MORNING", "NZ launches 6-month job-search visa."),
-    ("MIDDAY", "Pacific 4.9C above normal; hail costs Victoria $50m."),
-    ("AFTERNOON", "Ecuador: US talks focus on reviewing operations."),
-    ("EVENING", "Japan data-centre boom faces resident revolt."),
-    ("LATE", "Denny's restores Huang plaque; Vance: no pardon."),
+    ("OVERNIGHT", "MELANIA TRUMP: NINE MORE CHILDREN REUNITED, 43 IN ALL"),
+    ("MORNING", "NEW ZEALAND OPENS 6-MONTH JOB-SEARCH VISA FOR GRADUATES"),
+    ("MORNING", "EL NINO ALERT: PACIFIC +4.9C ABOVE NORMAL; HAIL WRECKS $50M OF CROPS"),
+    ("MIDDAY", "ECUADOR: TALKS WITH US FOCUS ON REVIEWING OPERATIONS"),
+    ("MIDDAY", "SPAIN'S DE COS NAMED NEXT ECB PRESIDENT"),
+    ("AFTERNOON", "JAPAN DATA-CENTRE BOOM FACES RESIDENT REVOLT"),
+    ("AFTERNOON", "FCC CLEARS SPACEX PLAN FOR 1M DATA-CENTRE SATELLITES"),
+    ("EVENING", "DENNY'S RESTORES JENSEN HUANG PLAQUE; VANCE: NO PARDON NEEDED"),
 ]
 
-# Wednesday-night football, reported Thursday morning.
+# (big number, label)
+NUMBERS = [
+    ("14", "NATIONS FACE NEW US TARIFFS OF UP TO 25%"),
+    ("31", "KILLED IN THE CAIRO RING-ROAD TANKER FIRE"),
+    ("1,000,000", "SPACEX SATELLITES CLEARED BY THE FCC"),
+    ("200,000", "TENTS NEEDED IN FLOOD-HIT GAZA"),
+]
+
 SPORT = [
     "LIVERPOOL 3-0 CLUB BRUGGE (ISAK 2)",
     "BARCELONA 4-1 SABAH (GORDON 2)",
@@ -755,134 +345,134 @@ SPORT = [
     "VILLARREAL 1-0 SLAVIA PRAGUE",
 ]
 
-NUMBERS = [
-    ("14", "NATIONS FACE NEW US TARIFFS"),
-    ("31", "KILLED IN CAIRO TANKER FIRE"),
-    ("500,000", "RUSSIAN DEAD, LEAK SHOWS"),
-    ("200,000", "TENTS NEEDED IN FLOOD-HIT GAZA"),
+TICKER = [
+    "MERZ WARNS RUSSIA IS ESCALATING ACROSS EUROPE",
+    "LEBANON TO OPEN SECOND INTERNATIONAL AIRPORT NEXT MONTH",
+    "SRI LANKA WAIVES ETA FOR INDIAN TRAVELLERS",
+    "DOZENS OF STATES URGE RUSSIA TO HALT ALLEGED RIOT-AGENT USE",
+    "WEST JAVA GOLD MINE COLLAPSE: NINE DEAD, 17 MISSING",
+    "'EL CHAPO ISIDRO' TO FACE TRIAL IN MEXICO",
 ]
 
-TICKER_ITEMS = [
-    "MERZ WARNS RUSSIA ESCALATING",
-    "LEBANON TO OPEN 2ND AIRPORT",
-    "SRI LANKA WAIVES ETA FOR INDIANS",
-    "STATES URGE HALT TO RIOT-AGENT USE",
-]
 
-REGIONS = 9
-TOTAL_ITEMS = 1 + len(STORIES) + len(TIMELINE) + len(SPORT) + len(TICKER_ITEMS)
+# ---------------------------------------------------------------- layout
+
+MARGIN = 24
+CONTENT_W = WIDTH - 2 * MARGIN  # 976
+COL_W = CONTENT_W // 4          # 244
+
+
+def draw_tag(page, x, y, label):
+    """An inverted region tag: black box, white capitals."""
+    w = len(label) * 6 + 8
+    page.fill_rect(x, y, w, 11, INK)
+    page.text(x + 4, y + 2, label, scale=1, value=PAPER)
+
+
+def draw_section_head(page, y, label):
+    page.text(MARGIN, y, label, scale=1, value=INK, bold=True)
+    page.hline(MARGIN, y + 11, CONTENT_W, INK, 1)
 
 
 def build_page():
-    cv = new_canvas()
-    M = 28                      # margin
-    CW = W - 2 * M              # 968 content width
-    x0, x1 = M, W - M
+    page = Page()
 
-    # ---- masthead -------------------------------------------------------
-    hline(cv, x0, 10, CW, BLACK, 3)
-    # Small globe at the left of the masthead.
-    circle(cv, 64, 48, 26, BLACK)
-    hline(cv, 40, 48, 48, BLACK, 2)
-    vline(cv, 64, 24, 48, BLACK, 2)
-    circle(cv, 64, 48, 13, BLACK)
-    draw_centered(cv, x0, 18, CW, "THE WORLD", 8, BLACK)
-    draw_centered(cv, x0, 80, CW,
-                  "THURSDAY 26 NOVEMBER 2026 - %d STORIES FROM %d REGIONS"
-                  % (TOTAL_ITEMS, REGIONS), 2, BLACK)
-    hline(cv, x0, 100, CW, BLACK, 3)
-    hline(cv, x0, 105, CW, BLACK, 1)
+    # ---- masthead ------------------------------------------------
+    page.circle(66, 48, 28, INK, 2)
+    page.vline(66, 20, 57, INK, 2)
+    page.centred(18, "THE WORLD", scale=5, bold=True)
+    page.centred(60, "THURSDAY 26 NOVEMBER 2026", scale=2, bold=True)
+    page.hline(MARGIN, 88, CONTENT_W, INK, 3)
+    page.hline(MARGIN, 93, CONTENT_W, INK, 1)
 
-    # ---- lead: tariffs ---------------------------------------------------
-    draw_centered(cv, x0, 114, CW, "TARIFFS ON 14 NATIONS", 5, BLACK)
-    draw_centered(cv, x0, 154, CW,
-                  "US PROPOSES UP TO 25% ON CHINA, EU, JAPAN, INDIA", 3, BLACK)
-    lead = ("Washington proposes tariffs of up to 25% on 14 trading partners, "
-            "including China, the EU, Japan, India, South Korea, Vietnam and "
-            "Taiwan. They would not stack on July's duties.")
-    n_lead = para(cv, x0, 180, lead, 2, 80, BLACK)
-    assert n_lead == 3, "lead wrapped to %d lines" % n_lead
-    hline(cv, x0, 242, CW, BLACK, 2)
+    # ---- lead story ----------------------------------------------
+    page.centred(102, LEAD_KICKER, scale=1, bold=True)
+    page.centred(118, LEAD_HEAD, scale=3, bold=True)
+    page.centred(142, LEAD_HEAD_2, scale=3, bold=True)
+    yy = 170
+    for line in LEAD_SUMMARY:
+        page.centred(yy, line, scale=1)
+        yy += 10
+    page.hline(MARGIN, 206, CONTENT_W, INK, 2)
 
-    # ---- timeline strip ---------------------------------------------------
-    tl_y = 276
-    colw, gap = 158, 4
-    # Dotted rule with a dot per day-part.
-    hline(cv, x0, 268, CW, BLACK, 1)
-    for i, (part, text) in enumerate(TIMELINE):
-        tx = x0 + i * (colw + gap)
-        cx = tx + colw // 2
-        rect(cv, cx - 3, 265, 7, 7, BLACK)
-        draw_text(cv, tx, 250, part, 1, BLACK)
-        n = para(cv, tx, tl_y, text, 1, 26, BLACK, leading=11)
-        assert n <= 2, "timeline item wrapped to %d lines: %r" % (n, text)
-    hline(cv, x0, 296, CW, BLACK, 2)
+    # ---- timeline: the day in brief -------------------------------
+    draw_section_head(page, 214, "THE DAY IN BRIEF")
+    for i, (part, item) in enumerate(TIMELINE):
+        col = i % 4
+        row = i // 4
+        x = MARGIN + col * COL_W
+        y = 232 + row * 34
+        draw_tag(page, x, y, part)
+        page.wrapped(x, y + 14, item, 36, scale=1, max_lines=2)
 
-    # ---- around the world: 3-column story grid ---------------------------
-    draw_text(cv, x0, 304, "AROUND THE WORLD", 2, BLACK)
-    draw_text(cv, x1 - text_w("30 STORIES", 2), 304, "30 STORIES", 2, BLACK)
-    gcolw, ggap = 312, 16
-    cell_h = 51
-    gy0 = 322
-    for i, (tag, head, detail) in enumerate(STORIES):
-        col = i % 3
-        row = i // 3
-        sx = x0 + col * (gcolw + ggap)
-        sy = gy0 + row * cell_h
-        if i % 3 == 0 and i:
-            pass
-        draw_text(cv, sx, sy, tag, 1, BLACK)
-        hline(cv, sx, sy + 9, 40, BLACK, 1)
-        assert len(head) <= 26, "headline too long: %r" % head
-        draw_text(cv, sx, sy + 13, head, 2, BLACK)
-        n = para(cv, sx, sy + 31, detail, 1, 52, BLACK, leading=11)
-        assert n <= 2, "detail wrapped to %d lines: %r" % (n, detail)
-    grid_end = gy0 + 10 * cell_h
-    hline(cv, x0, grid_end + 8, CW, BLACK, 2)
+    page.hline(MARGIN, 304, CONTENT_W, INK, 1)
 
-    # ---- by the numbers ---------------------------------------------------
-    ny = grid_end + 18
-    draw_text(cv, x0, ny, "BY THE NUMBERS", 2, BLACK)
-    bw2, bgap = 230, 16
+    # ---- grid: 40 stories ----------------------------------------
+    draw_section_head(page, 312, "WORLD -- 40 STORIES")
+    for i, (region, headline) in enumerate(GRID):
+        col = i % 4
+        row = i // 4
+        x = MARGIN + col * COL_W
+        y = 330 + row * 44
+        draw_tag(page, x, y, region)
+        page.wrapped(x, y + 14, headline, 38, scale=1, max_lines=2)
+
+    # ---- by the numbers -------------------------------------------
+    y0 = 778
     for i, (big, label) in enumerate(NUMBERS):
-        bx2 = x0 + i * (bw2 + bgap)
-        by2 = ny + 20
-        box(cv, bx2, by2, bw2, 42, BLACK, 2)
-        draw_centered(cv, bx2, by2 + 4, bw2, big, 3, BLACK)
-        draw_centered(cv, bx2, by2 + 28, bw2, label, 1, BLACK)
-    hline(cv, x0, ny + 66, CW, BLACK, 2)
+        x = MARGIN + i * COL_W
+        page.fill_rect(x, y0, COL_W - 6, 62, PAPER)
+        page.vline(x, y0, 62, INK, 1)
+        page.vline(x + COL_W - 6, y0, 62, INK, 1)
+        page.hline(x, y0, COL_W - 6, INK, 1)
+        page.hline(x, y0 + 62, COL_W - 6, INK, 1)
+        bw = page.text_width(big, scale=3)
+        page.text(x + (COL_W - 6 - bw) // 2, y0 + 6, big, scale=3,
+                  bold=True)
+        lines = wrap_lines(label, 34, max_lines=2)
+        ly = y0 + 32
+        for line in lines:
+            lw = page.text_width(line, scale=1)
+            page.text(x + (COL_W - 6 - lw) // 2, ly, line, scale=1)
+            ly += 9
 
-    # ---- sport band -------------------------------------------------------
-    sy0 = ny + 76
-    draw_text(cv, x0, sy0, "SPORT - WEDNESDAY NIGHT", 2, BLACK)
+    # ---- sport -----------------------------------------------------
+    draw_section_head(page, 852, "SPORT -- WEDNESDAY NIGHT")
     for i, result in enumerate(SPORT):
         col = i % 3
         row = i // 3
-        sx = x0 + col * (gcolw + ggap)
-        syy = sy0 + 18 + row * 11
-        draw_text(cv, sx, syy, result, 1, BLACK)
-    fy = sy0 + 18 + 3 * 11 + 6
-    hline(cv, x0, fy, CW, BLACK, 2)
+        x = MARGIN + col * (CONTENT_W // 3)
+        y = 870 + row * 13
+        page.text(x, y, result, scale=1)
 
-    # ---- footer ------------------------------------------------------------
-    draw_centered(cv, x0, fy + 10, CW,
-                  "%d STORIES - %d REGIONS - SOURCES: REUTERS / AP / AFP / BBC / "
-                  "AL JAZEERA - DRAWN 26 NOV 2026" % (TOTAL_ITEMS, REGIONS),
-                  1, BLACK)
-    draw_centered(cv, x0, fy + 24, CW,
-                  "ALSO: " + " - ".join(TICKER_ITEMS), 1, BLACK)
-    assert fy + 24 + 7 <= H - 8, "footer overflows page"
-    return cv
+    # ---- ticker ----------------------------------------------------
+    draw_section_head(page, 914, "ALSO IN THE WORLD")
+    page.text(MARGIN, 932,
+              " • ".join(TICKER[:3]), scale=1)
+    page.text(MARGIN, 944,
+              " • ".join(TICKER[3:]), scale=1)
+
+    # ---- footer ----------------------------------------------------
+    page.hline(MARGIN, 962, CONTENT_W, INK, 2)
+    page.centred(972,
+                 "SOURCES: REUTERS / AP / AFP / BBC / AL JAZEERA -- "
+                 "ALL 64 STORIES DATED THURSDAY 26 NOVEMBER 2026",
+                 scale=1)
+    page.centred(984,
+                 "64 STORIES ACROSS 10 REGIONS -- DETERMINISTIC RENDER "
+                 "-- NO NETWORK -- TWO RUNS BYTE-IDENTICAL",
+                 scale=1)
+    return page
 
 
 def main():
     outdir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     os.makedirs(outdir, exist_ok=True)
+    data = png_bytes(build_page())
     path = os.path.join(outdir, "entry.png")
-    cv = build_page()
-    n = write_png(cv, path)
-    print("wrote %s (%d bytes)  stories=%d regions=%d"
-          % (path, n, TOTAL_ITEMS, REGIONS))
+    with open(path, "wb") as fh:
+        fh.write(data)
+    print("wrote %s (%d bytes)" % (path, len(data)))
 
 
 if __name__ == "__main__":
